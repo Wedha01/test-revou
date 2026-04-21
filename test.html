@@ -13,6 +13,15 @@
     #typing-input:focus { outline: none; }
     .fade-in { animation: fadeIn 0.4s ease; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .leaderboard-row { transition: background 0.2s; }
+    .leaderboard-row:hover { background-color: #1e293b; }
+    .rank-badge { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.8rem; }
+    .rank-1 { background: #fbbf24; color: #1a1a1a; }
+    .rank-2 { background: #94a3b8; color: #1a1a1a; }
+    .rank-3 { background: #b45309; color: #fff; }
+    .rank-other { background: #374151; color: #9ca3af; }
+    .avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; object-position: center; border: 2px solid #4f46e5; display: block; flex-shrink: 0; overflow: hidden; }
+    .avatar-placeholder { width: 40px; height: 40px; border-radius: 50%; background: #4f46e5; display: flex; align-items: center; justify-content: center; font-size: 1rem; font-weight: 700; color: #fff; border: 2px solid #6366f1; flex-shrink: 0; }
   </style>
 </head>
 <body class="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center px-4 py-10 font-mono">
@@ -91,9 +100,51 @@
           </div>
         </div>
         <div id="result-message" class="text-gray-300 text-sm mb-6"></div>
-        <button onclick="resetTest()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 rounded-xl font-semibold transition-colors">
+        <!-- Name input for leaderboard -->
+        <div class="mb-4">
+          <label class="block text-xs text-gray-400 mb-1 text-left uppercase tracking-widest">Save to Leaderboard</label>
+          <div class="flex gap-2">
+            <input
+              id="player-name"
+              type="text"
+              placeholder="Enter your name..."
+              maxlength="20"
+              class="flex-1 bg-gray-700 border border-gray-600 focus:border-indigo-500 rounded-lg px-3 py-2 text-white text-sm placeholder-gray-500 outline-none transition-colors"
+            />
+            <button onclick="saveToLeaderboard()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap">
+              Save
+            </button>
+          </div>
+        </div>
+        <button onclick="resetTest()" class="w-full py-3 bg-gray-700 hover:bg-gray-600 rounded-xl font-semibold transition-colors">
           Try Again
         </button>
+      </div>
+    </div>
+
+    <!-- Leaderboard -->
+    <div class="mt-10 w-full">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xl font-bold text-indigo-400 tracking-tight">🏆 Leaderboard</h2>
+        <button onclick="clearLeaderboard()" class="text-xs text-gray-500 hover:text-red-400 transition-colors">Clear</button>
+      </div>
+      <div class="bg-gray-800 rounded-xl overflow-hidden">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-gray-700 text-gray-400 uppercase text-xs tracking-widest">
+              <th class="py-3 px-4 text-center w-12">#</th>
+              <th class="py-3 px-4 text-left">Player</th>
+              <th class="py-3 px-4 text-center">WPM</th>
+              <th class="py-3 px-4 text-center">Accuracy</th>
+              <th class="py-3 px-4 text-center hidden sm:table-cell">Duration</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboard-body">
+            <tr id="leaderboard-empty">
+              <td colspan="5" class="py-10 text-center text-gray-500 text-sm">No scores yet. Complete a test to appear here!</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
 
@@ -208,6 +259,11 @@
       document.getElementById("result-message").textContent = msg;
 
       document.getElementById("result-modal").classList.remove("hidden");
+
+      // Store pending score for leaderboard
+      pendingScore = { wpm: Math.max(0, wpm), accuracy: acc, duration };
+      const nameInput = document.getElementById("player-name");
+      if (nameInput) nameInput.value = "";
     }
 
     function resetTest() {
@@ -309,8 +365,101 @@
     // Prevent paste
     input.addEventListener("paste", e => e.preventDefault());
 
+    // ── Leaderboard ──────────────────────────────────────────────────────────
+
+    let leaderboard = JSON.parse(localStorage.getItem("typingLeaderboard") || "[]");
+    let pendingScore = null; // holds wpm/accuracy/duration until name is saved
+
+    function saveToLeaderboard() {
+      const nameInput = document.getElementById("player-name");
+      const name = nameInput.value.trim();
+      if (!name) {
+        nameInput.focus();
+        nameInput.classList.add("border-red-500");
+        setTimeout(() => nameInput.classList.remove("border-red-500"), 1000);
+        return;
+      }
+      if (!pendingScore) return;
+
+      const entry = {
+        name,
+        wpm: pendingScore.wpm,
+        accuracy: pendingScore.accuracy,
+        duration: pendingScore.duration,
+        // Profile image path: expects a local file named after the player
+        // e.g. images/alice.png — falls back to initials avatar if not found
+        avatar: `images/${name.toLowerCase().replace(/\s+/g, "_")}.jpg`,
+        date: new Date().toLocaleDateString()
+      };
+
+      leaderboard.push(entry);
+      // Sort by WPM descending, then accuracy descending
+      leaderboard.sort((a, b) => b.wpm - a.wpm || b.accuracy - a.accuracy);
+      // Keep top 20
+      leaderboard = leaderboard.slice(0, 20);
+      localStorage.setItem("typingLeaderboard", JSON.stringify(leaderboard));
+
+      nameInput.value = "";
+      pendingScore = null;
+      renderLeaderboard();
+      document.getElementById("result-modal").classList.add("hidden");
+      resetTest();
+    }
+
+    function clearLeaderboard() {
+      if (!confirm("Clear all leaderboard scores?")) return;
+      leaderboard = [];
+      localStorage.removeItem("typingLeaderboard");
+      renderLeaderboard();
+    }
+
+    function renderLeaderboard() {
+      const tbody = document.getElementById("leaderboard-body");
+      const empty = document.getElementById("leaderboard-empty");
+
+      if (leaderboard.length === 0) {
+        tbody.innerHTML = `<tr id="leaderboard-empty"><td colspan="5" class="py-10 text-center text-gray-500 text-sm">No scores yet. Complete a test to appear here!</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = leaderboard.map((entry, i) => {
+        const rank = i + 1;
+        const rankClass = rank === 1 ? "rank-1" : rank === 2 ? "rank-2" : rank === 3 ? "rank-3" : "rank-other";
+        const rankLabel = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : rank;
+
+        // Avatar: initials fallback
+        const initials = entry.name.charAt(0).toUpperCase();
+        const avatarHtml = `
+          <div class="avatar-placeholder">${initials}</div>
+        `;
+
+        return `
+          <tr class="leaderboard-row border-b border-gray-700/50">
+            <td class="py-3 px-4 text-center">
+              <span class="rank-badge ${rankClass}">${rankLabel}</span>
+            </td>
+            <td class="py-3 px-4">
+              <div class="flex items-center gap-3">
+                <div class="flex-shrink-0 flex items-center">
+                  ${avatarHtml}
+                </div>
+                <div>
+                  <div class="font-semibold text-white">${entry.name}</div>
+                  <div class="text-xs text-gray-500">${entry.date}</div>
+                </div>
+              </div>
+            </td>
+            <td class="py-3 px-4 text-center font-bold text-indigo-400 text-base">${entry.wpm}</td>
+            <td class="py-3 px-4 text-center font-semibold text-green-400">${entry.accuracy}%</td>
+            <td class="py-3 px-4 text-center text-gray-400 hidden sm:table-cell">${entry.duration}s</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
     // Init
     resetTest();
+    renderLeaderboard();
   </script>
 </body>
 </html>
