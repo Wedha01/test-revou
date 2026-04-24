@@ -1,8 +1,3 @@
-Since you are hosting it directly on GitHub Pages, we can streamline the README to focus on the live link and the "No-Install" nature of the project.
-
-Here is the updated version:
-
----
 
 # ⌨️ Kiro AI Type Tester
 
